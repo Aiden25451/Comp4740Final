@@ -1,0 +1,181 @@
+# Brain Tumour MRI Classification with Graph Neural Networks
+
+Classify brain tumour MRI scans using a **Graph Neural Network (GNN)** built on top of **superpixel segmentation**.
+
+Each MRI image is turned into a graph where:
+
+- **Nodes** = superpixels (segmented regions of the image).
+- **Edges** = adjacency between superpixels that share a boundary (a Region Adjacency Graph, or RAG).
+- **Node features** = mean RGB colour, normalized centroid position, and a Local Binary Pattern (LBP) histogram.
+- **Prediction** = one of 4 tumour classes.
+
+The pipeline is:
+
+```
+MRI image ──► superpixel segmentation ──► region adjacency graph ──► GCN classifier ──► tumour class
+```
+
+## How It Works
+
+1. **Load the dataset** from Hugging Face (`Simezu/brain-tumour-MRI-scan`).
+2. **Segment** each image into superpixels using one of the supported methods.
+3. **Build a graph** — superpixels become nodes, shared boundaries become edges, and hand-crafted features are extracted per node.
+4. **Train** a two-layer Graph Convolutional Network (`SimpleGNN`) to classify each graph.
+
+## Project Structure
+
+```
+.
+├── src/
+│   ├── config.py            # All tunable settings live here
+│   ├── process_dataset.py   # Superpixel segmentation (SLIC, Felzenszwalb, Quickshift, LSC)
+│   ├── graph_convert.py     # Superpixels → graph + node features
+│   ├── gnn.py               # The GNN model (SimpleGNN)
+│   ├── train.py             # Training + evaluation loop
+│   └── test_visual.py       # Visualize superpixels for a sample image
+├── requirements.txt         # Pinned dependencies
+└── README.md
+```
+
+## Prerequisites
+
+- **Python 3.12**
+- A CUDA-capable GPU is recommended but not required (the model falls back to CPU automatically).
+
+## Setup
+
+1. **Create a virtual environment** at the project root:
+
+   ```bash
+   python3 -m venv .venv
+   ```
+
+2. **Activate it**:
+
+   ```bash
+   # Linux / macOS
+   source .venv/bin/activate
+
+   # Windows
+   .venv\Scripts\activate
+   ```
+
+3. **Install the dependencies**:
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+> **Note:** `requirements.txt` pins exact versions, including PyTorch with CUDA 13 packages. If you're on a CPU-only machine, you can install the CPU build of PyTorch separately and then install the remaining requirements to save disk space.
+
+## Usage
+
+Run the scripts from the project root.
+
+### Training
+
+```bash
+python src/train.py
+```
+
+This downloads the dataset, preprocesses it into graphs, trains the model, and prints per-epoch loss and test accuracy.
+
+### Switching Superpixel Methods
+
+Edit `src/config.py` and change `superpixel_method`:
+
+```python
+"superpixel_method": "slic",
+```
+
+Supported values:
+
+| Method         | Description                             |
+| -------------- | --------------------------------------- |
+| `slic`         | SLIC (default, fast, predictable count) |
+| `felzenszwalb` | Felzenszwalb (no segment count needed)  |
+| `quickshift`   | Quickshift (kernel-size based)          |
+| `lsc`          | OpenCV LSC (linear spectral clustering) |
+
+Run training separately for each method to compare results.
+
+### Visualizing Superpixels
+
+To see the superpixels produced for a sample image:
+
+```bash
+python src/test_visual.py
+```
+
+This writes the following to the `output/` folder:
+
+```
+output/original.png
+output/superpixels.png
+```
+
+### Visualizing the Graph
+
+`src/graph_convert.py` also includes a demo that renders the original image, the superpixel boundaries, and the RAG graph overlaid:
+
+```bash
+python src/graph_convert.py
+```
+
+Outputs `output/graph_viz.png`.
+
+## Configuration
+
+All settings are in `src/config.py`:
+
+```python
+config = {
+    "dataset_name": "Simezu/brain-tumour-MRI-scan",
+    "train_size": 4000,
+    "test_size": 1500,
+    "segments": 128,
+    "batch_size": 32,
+    "epochs": 400,
+    "lr": 1e-3,
+    "num_proc": 8,
+    "superpixel_method": "lsc",
+    "lsc_ratio": 0.075,
+    "lsc_iterations": 10,
+}
+```
+
+| Key                 | Description                                        |
+| ------------------- | -------------------------------------------------- |
+| `dataset_name`      | Hugging Face dataset identifier                    |
+| `train_size`        | Number of training samples                         |
+| `test_size`         | Number of test samples                             |
+| `segments`          | Target number of superpixels (SLIC / LSC)          |
+| `batch_size`        | Batch size for the data loaders                    |
+| `epochs`            | Number of training epochs                          |
+| `lr`                | Learning rate                                      |
+| `num_proc`          | Parallel workers for preprocessing                 |
+| `superpixel_method` | One of `slic`, `felzenszwalb`, `quickshift`, `lsc` |
+| `lsc_ratio`         | Compactness ratio for LSC                          |
+| `lsc_iterations`    | Number of LSC iterations                           |
+
+For faster experimentation, lower the sizes and epoch count:
+
+```python
+"train_size": 500,
+"test_size": 100,
+"segments": 64,
+"epochs": 10,
+```
+
+## Output
+
+During training, the model prints a per-epoch summary:
+
+```
+Epoch | Loss   | Test Acc
+------+--------+---------
+   1  | 1.2345 | 0.4500
+  ...
+```
+
+Use the test accuracy to compare performance across superpixel methods.

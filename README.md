@@ -12,7 +12,7 @@ Each MRI image is turned into a graph where:
 The pipeline is:
 
 ```
-MRI image ──► superpixel segmentation ──► region adjacency graph ──► GCN classifier ──► tumour class
+MRI image ──► superpixel segmentation ──► region adjacency graph ──► GNN classifier ──► tumour class
 ```
 
 ## How It Works
@@ -20,7 +20,7 @@ MRI image ──► superpixel segmentation ──► region adjacency graph ─
 1. **Load the dataset** from Hugging Face (`Simezu/brain-tumour-MRI-scan`).
 2. **Segment** each image into superpixels using one of the supported methods.
 3. **Build a graph** — superpixels become nodes, shared boundaries become edges, and hand-crafted features are extracted per node.
-4. **Train** a two-layer Graph Convolutional Network (`SimpleGNN`) to classify each graph.
+4. **Train** a two-layer GNN — a Graph Convolutional Network (`SimpleGNN`) or a Graph Attention Network (`SimpleGAT`) — to classify each graph.
 
 ## Project Structure
 
@@ -30,7 +30,7 @@ MRI image ──► superpixel segmentation ──► region adjacency graph ─
 │   ├── config.py            # All tunable settings live here
 │   ├── process_dataset.py   # Superpixel segmentation (SLIC, Felzenszwalb, Quickshift, LSC)
 │   ├── graph_convert.py     # Superpixels → graph + node features
-│   ├── gnn.py               # The GNN model (SimpleGNN)
+│   ├── gnn.py               # The GNN models (SimpleGNN, SimpleGAT)
 │   ├── train.py             # Training + evaluation loop
 │   └── test_visual.py       # Visualize superpixels for a sample image
 ├── requirements.txt         # Pinned dependencies
@@ -99,6 +99,23 @@ Supported values:
 
 Run training separately for each method to compare results.
 
+### Switching Models
+
+Edit `src/config.py` and change `model_type`:
+
+```python
+"model_type": "gat",
+```
+
+Supported values:
+
+| Model | Description                                       |
+| ----- | ------------------------------------------------- |
+| `gcn` | Graph Convolutional Network (`SimpleGNN`)         |
+| `gat` | Graph Attention Network (`SimpleGAT`)             |
+
+The default is `gat`. When using `gat`, you can tune the number of attention heads via `gat_heads` (the GCN ignores this setting).
+
 ### Visualizing Superpixels
 
 To see the superpixels produced for a sample image:
@@ -138,6 +155,8 @@ config = {
     "epochs": 400,
     "lr": 1e-3,
     "num_proc": 8,
+    "model_type": "gat",
+    "gat_heads": 4,
     "superpixel_method": "lsc",
     "lsc_ratio": 0.075,
     "lsc_iterations": 10,
@@ -154,6 +173,8 @@ config = {
 | `epochs`            | Number of training epochs                          |
 | `lr`                | Learning rate                                      |
 | `num_proc`          | Parallel workers for preprocessing                 |
+| `model_type`        | Model to train: `gcn` or `gat`                     |
+| `gat_heads`         | Number of attention heads for the GAT              |
 | `superpixel_method` | One of `slic`, `felzenszwalb`, `quickshift`, `lsc` |
 | `lsc_ratio`         | Compactness ratio for LSC                          |
 | `lsc_iterations`    | Number of LSC iterations                           |

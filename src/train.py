@@ -4,10 +4,16 @@ import torch.nn as nn
 from datasets import load_dataset
 from torch_geometric.loader import DataLoader
 
-from gnn import SimpleGNN
+from gnn import SimpleGAT, SimpleGNN
 from graph_convert import graph_to_data, tokenize_graph
 from process_dataset import tokenize
 from config import config
+
+
+MODELS = {
+    "gcn": SimpleGNN,
+    "gat": SimpleGAT,
+}
 
 
 def build_pyg_dataset(hf_dataset):
@@ -89,7 +95,14 @@ def main():
     test_loader = DataLoader(test_data, batch_size=config["batch_size"], shuffle=False)
 
     # ── 3. Model ──────────────────────────────────────────────────────────
-    model = SimpleGNN(in_channels=15, hidden=64, num_classes=4).to(device)
+    model_cls = MODELS.get(config["model_type"])
+    if model_cls is None:
+        raise ValueError(f"Unknown model_type: {config['model_type']!r}")
+
+    model_kwargs = {"in_channels": 15, "hidden": 64, "num_classes": 4}
+    if config["model_type"] == "gat":
+        model_kwargs["heads"] = config["gat_heads"]
+    model = model_cls(**model_kwargs).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=config["lr"])
     criterion = nn.CrossEntropyLoss()
 

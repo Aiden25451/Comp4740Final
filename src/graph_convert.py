@@ -1,3 +1,4 @@
+import os
 from matplotlib.pyplot import gray
 import numpy as np
 from pyarrow import dataset
@@ -203,6 +204,7 @@ def graph_convert_example():
     axes[2].axis("off")
 
     plt.tight_layout()
+    os.makedirs("output", exist_ok=True)
     plt.savefig("output/graph_viz.png", dpi=150, bbox_inches="tight")
     print("Saved → output/graph_viz.png")
 

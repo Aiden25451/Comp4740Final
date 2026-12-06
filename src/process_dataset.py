@@ -1,3 +1,5 @@
+import os
+
 from datasets import load_dataset
 from skimage.segmentation import slic, felzenszwalb, quickshift
 import numpy as np
@@ -79,6 +81,7 @@ def save_superpixel_example():
     first_img = np.array(dataset[0]["image"].convert("RGB"))
     first_seg = run_superpixel(first_img)
 
+    os.makedirs("output", exist_ok=True)
     plt.imsave("output/original.png", first_img)
     plt.imsave("output/superpixels.png", first_seg)
 
@@ -96,5 +99,6 @@ def preprocess_dataset_example():
     first_img = np.array(dataset["train"][0]["image"])
     first_seg = dataset["train"][0]["superpixels"]
 
+    os.makedirs("output", exist_ok=True)
     plt.imsave("output/original.png", first_img)
     plt.imsave("output/superpixels.png", first_seg)

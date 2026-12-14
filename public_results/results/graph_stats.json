@@ -1,0 +1,30 @@
+{
+  "slic": {
+    "total_graphs": 7023,
+    "nodes_mean": 95.32094546490104,
+    "nodes_std": 9.873502849085975,
+    "nodes_min": 16,
+    "nodes_max": 120,
+    "undirected_edges_mean": 249.34358536238074,
+    "undirected_edges_std": 28.498706422678097,
+    "avg_degree_mean": 5.224710893524909,
+    "avg_degree_std": 0.1411001962025687,
+    "nan_graphs": 0,
+    "total_build_time_sec": 2766.3047666549683,
+    "ms_per_image": 393.89217807987586
+  },
+  "lsc": {
+    "total_graphs": 7023,
+    "nodes_mean": 123.52612843514167,
+    "nodes_std": 4.6507063493095755,
+    "nodes_min": 117,
+    "nodes_max": 144,
+    "undirected_edges_mean": 373.54250320375905,
+    "undirected_edges_std": 33.3048926001618,
+    "avg_degree_mean": 6.0411703010382025,
+    "avg_degree_std": 0.3805452468316316,
+    "nan_graphs": 0,
+    "total_build_time_sec": 6758.5226957798,
+    "ms_per_image": 962.3412638160046
+  }
+}

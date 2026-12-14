@@ -31,8 +31,13 @@ MRI image ──► superpixel segmentation ──► region adjacency graph ─
 │   ├── process_dataset.py   # Superpixel segmentation (SLIC, Felzenszwalb, Quickshift, LSC)
 │   ├── graph_convert.py     # Superpixels → graph + node features
 │   ├── gnn.py               # The GNN models (SimpleGNN, SimpleGAT)
-│   ├── train.py             # Training + evaluation loop
+│   ├── train.py             # Single-run training + evaluation loop
+│   ├── run_experiments.py   # Sweep driver (2 methods x 7 configs x 3 seeds)
+│   ├── plot_results.py      # Generate the paper figures (fig1–fig5)
 │   └── test_visual.py       # Visualize superpixels for a sample image
+├── results/                 # Local (gitignored) run metrics + models
+├── figures/                 # Local (gitignored) generated figures
+├── public_results/          # Shareable copy of selected results (tracked)
 ├── requirements.txt         # Pinned dependencies
 └── README.md
 ```
@@ -141,6 +146,30 @@ python src/graph_convert.py
 
 Outputs `output/graph_viz.png`.
 
+### Running the experiment sweep
+
+`src/run_experiments.py` trains and evaluates every combination of
+superpixel method (`slic`, `lsc`), model config (`gcn_h64` … `gat_h64_k8`),
+and random seed (0, 1, 2):
+
+```bash
+python src/run_experiments.py
+```
+
+It writes per-run metrics to `results/runs/*.json`, trained checkpoints to
+`results/models/*.pt`, and an aggregate `results/all_runs_summary.csv`.
+Already-completed runs are skipped, so it is safe to re-run.
+
+### Generating the figures
+
+```bash
+python src/plot_results.py
+```
+
+Reads `results/` and writes the five paper figures to `figures/`:
+`fig1_head_scaling`, `fig2_learning_curves`, `fig3_confusion_matrices`,
+`fig4_per_class_f1`, and `fig5_attention_maps` (each as `.pdf` + `.png`).
+
 ## Configuration
 
 All settings are in `src/config.py`:
@@ -200,3 +229,22 @@ Epoch | Loss   | Test Acc
 ```
 
 Use the test accuracy to compare performance across superpixel methods.
+
+## Private vs. public results
+
+Results and figures are written to gitignored *local* folders so that large
+or experimental outputs never enter version control:
+
+- `results/` — run metrics, trained checkpoints, and summaries (gitignored)
+- `figures/` — generated plots (gitignored)
+
+When you want to share a subset, copy it into `public_results/`, which is
+explicitly tracked by git (see `.gitignore`):
+
+```bash
+cp -r results/* public_results/results/
+cp -r figures/* public_results/figures/
+```
+
+You decide exactly what gets shared by choosing what to copy into
+`public_results/`. See `public_results/README.md` for details.

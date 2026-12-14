@@ -69,6 +69,8 @@ outputs/
 results/
 runs/
 logs/
+cache/
+temp/
 
 # ----------------------
 # Matplotlib / plots
@@ -97,3 +99,11 @@ raw/
 *.tar
 *.gz
 *.7z
+
+# ----------------------
+# Public / shared results (tracked for sharing)
+# ----------------------
+# Everything in public_results/ is re-included so you can drag selected
+# results/figures here to share them via git.
+!public_results/
+!public_results/**

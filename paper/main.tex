@@ -1,0 +1,528 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows}
+
+\begin{document}
+
+\title{Evaluating Graph Attention and Convolution in Superpixel-Based Image Classification}
+
+\author{
+\IEEEauthorblockN{Marko Bilek, Aiden Asprakis, and Jorge del Valle Silva}
+\IEEEauthorblockA{Department of Computer Science\\
+University of Windsor\\
+Windsor, ON, Canada\\
+\{bilekm, asprakia, delval\}@uwindsor.ca}
+}
+
+\maketitle
+
+\begin{abstract}
+Classifying brain tumour types on an MRI scan depends on small regions of an image, while large portions of the scan are uniform background. Superpixel graphs reduce scans to hundreds of regions so that lightweight graph neural networks can classify the regions. Earlier work on this task used a graph convolutional network (GCN) to weight neighbouring regions based on degree. This study expands on these weights by comparing the GCN with a Graph Attention Network (GAT) on graphs built with two superpixel segmentation methods, SLIC and LSC. The best-performing superpixel segmentation method, LSC, achieved the highest accuracies with an 8-head GAT and consistently outperformed the GCN. These results show that a learned attention weight improves superpixel graph classification of brain MRI scans when compared to fixed weighting models like GCN.
+\end{abstract}
+
+\begin{IEEEkeywords}
+attention, brain tumour classification, graph attention, graph classification, graph neural network, linear spectral clustering, MRI, simple linear iterative clustering, superpixels
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Graph neural networks (GNNs) classify images by representing them as graphs and passing information between connected regions. Treating every pixel as a node produces a very large graph whose individual nodes carry little meaning, so images are often divided into superpixels. Superpixel segmentation groups similar neighbouring pixels into regions, where each region is represented as a node and neighbouring regions are connected by edges. This study uses two superpixel algorithms: Linear Spectral Clustering (LSC) and Simple Linear Iterative Clustering (SLIC).
+
+Asprakis et al. \cite{asprakis2026} found that LSC gave higher accuracy than SLIC with a 2-layer Graph Convolutional Network (GCN) when classifying brain tumours from MRI scans. This study only tested GCN with segmentation methods. A limitation of the GCN is that each neighbour's weight depends only on the degree of each node, so the content of a region is not considered when deciding how much it contributes.
+
+This study deals with that limitation by using a Graph Attention Network (GAT) instead of the GCN. A GAT uses attention to learn how important each neighbouring region is from the features of both connected regions, instead of relying on fixed weights. It can also use several attention heads in parallel, each learning a different weighting of the neighbours.
+
+In this work, we compare the GCN and GAT on graphs built from brain MRI scans using LSC and SLIC. We test whether the advantage of LSC reported in \cite{asprakis2026} still holds when the model can learn neighbour weights, and examine how the number of attention heads affects the GAT. Section II reviews superpixel segmentation, GNNs, and attention. Section III describes the methodology, Section IV presents the results, and Section V discusses them and concludes.
+
+\section{Literature Review}
+
+\subsection{Previous Work: Superpixel GCN for Brain Tumour MRI}
+
+This study builds on prior work completed by Asprakis et al. \cite{asprakis2026}. This research classified brain MRI scans into four separate classes: no-tumour, glioma, meningioma, and pituitary. All images in the dataset were converted into a superpixel graph with each superpixel being represented as a node with 15 features broken up into three categories (colour, texture, and position). Superpixels that share a border were connected by an edge, and this formed a superpixel graph for each image. The study used the Simezu brain tumour MRI dataset \cite{simezu2023}, which contains 7023 images, and compared four segmentation methods: Felzenszwalb \cite{felzenszwalb2004}, Quickshift \cite{vedaldi2008}, SLIC \cite{achanta2012}, and LSC \cite{li2015}.
+
+A 2-layer Graph Convolutional Network (GCN) classified all four types of graphs. LSC acheived the highest accuracy at 84.4\%, followed by Quickshift at 81.5\%, Felzenszwalb at 73.7\%, and SLIC at 73.5\%. The authors concluded that segmentation quality has a big impact on graph-based classification and that methods combining global structure with fine detail perform best.
+
+The study kept the network fixed and varied only the segmentation. Its GCN combines neighbouring features using fixed weights that depend only on the degree of the node, so it cannot learn that some regions—such as tissue near a tumour—may matter more than other regions. Future work listed in their study included using more advanced GNN architectures, and this new study takes a step forward by comparing the GCN with a Graph Attention Network (GAT) on the best- and worst-performing graphs, LSC and SLIC, respectively.
+
+\subsection{Superpixel Segmentation}
+
+Superpixel methods group neighbouring pixels based on region colour and intensity. In superpixel graphs, each superpixel becomes a node with features representative of the region, so when a superpixel segmentation method is run, it decides how many nodes a graph has and what each node's boundaries are. The two methods used in this study are Simple Linear Iterative Clustering (SLIC) and Linear Spectral Clustering (LSC).
+
+SLIC, published by Achanta et al. \cite{achanta2012}, is a common superpixel segmentation method. SLIC describes each pixel in a higher dimensional vector that consists of colour and position. For $K$ desired superpixels in an image of $N$ pixels, cluster centres are placed on a grid with spacing $S = \sqrt{N/K}$. Each pixel is then assigned to the nearest centre using the distance in (1), which balances colour similarity and position.
+
+\begin{equation}
+\label{eq:slic_distance}
+\includegraphics[width=0.5\columnwidth]{figures/equation1.jpg}
+\end{equation}
+
+In (1), $d_c$ is the colour distance, $d_s$ is the spatial distance, and $m$ is the compactness variable. A larger $m$ places more weight on spatial closeness and produces more grid-like superpixels, while a smaller $m$ lets boundaries follow colour more closely. The main efficiency gain of SLIC is that each centre point searches only a local $2S \times 2S$ window around itself instead of the whole image. Only searching locally makes the time complexity of this method $O(N)$, where $N$ is the number of pixels in the image. A disadvantage of this is that only local information is used, so SLIC can miss structures that span larger parts of an image.
+
+Linear Spectral Clustering (LSC), proposed in \cite{li2015}, is a superpixel algorithm that combines the global awareness of graph-partitioning methods with the runtime of k-means. Normalized cuts \cite{shi2000} segments an image by splitting a pixel-similarity graph so that the connections cut between groups are weak relative to the connections within them. This captures a global image structure, but optimizing the cuts can be expensive and is too slow for large images.
+
+The authors of \cite{li2015} mapped each pixel's colour and position by a kernel function into a ten-dimensional feature space. In this space, weighted k-means clustering optimizes the same objective as an altered normalized cuts problem. These small changes keep LSC at a linear runtime, $O(N)$, while producing superpixels informed by global image structure.
+
+Between the two segmentation methods, LSC follows object boundaries more closely so the superpixels keeps the shape of the object. In Fig. 1, these boundaries are better shown; since LSC has more global awareness, the segmentations follow a more uniform split, highlighting each region more clearly. This global awareness matters more since differences in tissue types are more subtle in brain MRI scans.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/figure1_superpixels.png}
+\caption{Superpixel segmentation of (a) a sample image with (b) SLIC and (c) LSC, using 144 and 206 superpixels respectively.}
+\label{fig:segmentation}
+\end{figure*}
+
+\subsection{Graph Neural Networks and the GCN}
+
+Graph Neural Networks (GNNs) learn from data in graphs structured as nodes and edges. Most GNNs use message passing \cite{gilmer2017}, where each layer lets every node collect features from its neighbours and combine them to update its own representation. Having $L$ layers lets information travel $L$ edges across the graph.
+
+The Graph Convolutional Network (GCN) \cite{kipf2017} is one of the most widely used GNNs. One GCN layer computes the update in (2).
+
+\begin{equation}
+\label{eq:gcn_update}
+\includegraphics[width=0.5\columnwidth]{figures/equation2.jpg}
+\end{equation}
+
+In (2), $H^l$ holds the node features at layer $l$, $W^l$ is a learned weight matrix, and $\sigma$ is a nonlinearity such as ReLU. $\tilde{A} = A + I$ is the adjacency matrix, and $\tilde{D}$ is the degree matrix. Each neighbour's weight is fixed by the node's degree rather than learned, so a GCN cannot learn that some neighbours are more important than others. Attention-based models described in the next subsection address this more closely.
+
+\subsection{Attention Mechanisms}
+
+Attention mechanisms let a model learn how much weight to give each part of the input, instead of using fixed weights such as the GCN's degree-based weights. The paper \cite{vaswani2017} introduced the Transformer, which is an architecture built entirely on attention. For their attention, each input produces a query, a key, and a value. The output for an input is a weighted sum of all values. Each weight comes from the similarity between that input's query and every key, normalized with a softmax function, as in (3), to ensure all weights sum to one.
+
+\begin{equation}
+\label{eq:attention}
+\includegraphics[width=0.5\columnwidth]{figures/equation3.jpg}
+\end{equation}
+
+In formula (3), $d_k$ represents the dimension of the keys. Dividing by the square root of $d_k$ keeps the product of the query and key from growing too large. If a query and key are similar, more weight will be placed on those values. The paper \cite{vaswani2017} also used multi-head attention. Multi-head attention runs multiple attention functions in parallel, allowing the model to tune weights to different types of relationships at once.
+
+\subsection{Graph Attention Networks}
+
+The Graph Attention Network (GAT) \cite{velickovic2018} uses an attention mechanism and applies it to graphs. GAT replaces the GCN's degree-based weighting with weights learned from node features and restricts each node's attention to its neighbours. Similar to the Transformer in the previous subsection, GAT also uses multiple attention heads.
+
+In a GAT layer, the input is a set of node features, $h = \{h_1, h_2, \dots, h_n\}$, and the output is a new set $h'$. A shared weight matrix $W$ transforms each node's features $h_i$. For node $i$ and neighbour $j$, a feedforward network with a weight vector $a$ scores how important neighbour $j$ is to node $i$. These scores are normalized over the neighbourhood $N_i$ of node $i$ as in (4).
+
+\begin{equation}
+\label{eq:gat_attention}
+\includegraphics[width=0.5\columnwidth]{figures/equation4.png}
+\end{equation}
+
+where $\|$ represents a concatenation of the two vectors.
+
+The node's new features are the attention-weighted sum of its neighbours' transformed features. GAT also uses multi-head attention, running $K$ attention mechanisms in parallel, each with its own weight matrix $W^k$ and attention coefficients $\alpha^k_{ij}$, and concatenating their results as in (5).
+
+\begin{equation}
+\label{eq:gat_multihead}
+\includegraphics[width=0.5\columnwidth]{figures/equation5.png}
+\end{equation}
+
+The output therefore has $K$ times as many features as a single head.
+
+Using GAT for a superpixel graph has the advantage that the GAT is expected to learn to weight regions near tumours and lesions more heavily than the background, which a GCN cannot do. Multiple heads can further strengthen GAT’s advantage. Each attention head has its own attention weights, so different heads can focus on different relationships between nodes. Combining all the attention heads makes the learning more stable than using a single attention head \cite{velickovic2018}.
+
+GAT has two additional properties that make it well suited to superpixel graphs. First, it does not need the full structure of the graph in advance, so a trained model can be applied directly to new images even when each MRI scan produces a superpixel graph with a different number of superpixels. Second, it is also efficient in terms of computation, with a cost of $O(|V|FF' + |E|F')$ for a graph with $|V|$ nodes and $|E|$ edges, where $F$ and $F'$ are the numbers of input and output features, comparable to a GCN \cite{velickovic2018}.
+
+\subsection{Superpixel Graphs with GNNs}
+
+Representing images as superpixel graphs and classifying them with GNNs has become a common alternative to pixel-based models. Each superpixel becomes a node with its various features such as colour, texture, and position, and edges connect neighbouring nodes. Because an image of thousands of pixels is reduced to a few hundred nodes, these models are smaller and faster to train while keeping the structure of the image.
+
+Attention-based GNNs have been applied to superpixel graphs with promising results. Avelar et al. \cite{avelar2020} classified superpixel graphs built from standard image datasets using GATs and found that they outperformed other models based on graphs, although they still trailed classifiers that use the full image, since information is lost when an image is reduced to a graph.
+
+Most of this work uses small benchmark images rather than medical scans. Brain MRI is different because the scans are larger and more detailed, much of each image is uniform background, and differences between tumour types are subtle. This work aims to apply the GAT to superpixel graphs of brain MRIs to see whether the benefits of attention carry over to this setting.
+
+\section{Methodology}
+
+\subsection{Overall Design}
+
+Building on previous literature, this paper investigates applying attention-based graphs to brain tumour image classification tasks. Previous experiments demonstrate the effectiveness of various superpixel algorithms on downstream classification tasks using GCN models \cite{asprakis2026}. To expand on previous experiments, we propose implementing GAT, which incorporates attention into the GCN process.
+
+We integrate the GAT model into the pipeline from Asprakis et al. \cite{asprakis2026}. Initial graph construction remains similar. We focus only on SLIC and LSC because of their speed and contrasting approaches to incorporating global context. By evaluating both GCN and GAT models across different parameters and attention head counts, we aim to determine whether attention-based graphs improve performance and to assess the effect of integrating GAT into SLIC or LSC pipelines.
+
+Fig. 2 describes the pipeline in 5 steps. First, extract the data from the brain tumour image classification dataset. Second, break down the image into superpixels using SLIC or LSC algorithms. Third, transform superpixels into a graph with nodes representing superpixels and edges representing their connections. Fourth, a GCN or GAT graph model outputs logits representing its prediction. Finally, use the prediction to evaluate classification results and then performance metrics.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{
+\begin{tikzpicture}[
+    box/.style={
+        rectangle,
+        rounded corners=4pt,
+        minimum width=4.2cm,
+        minimum height=1.2cm,
+        text width=4.0cm,
+        align=center,
+        draw=blue!70!black,
+        fill=blue!8,
+        thick,
+        font=\small\sffamily
+    },
+    io/.style={
+        rectangle,
+        rounded corners=4pt,
+        minimum width=4.4cm,
+        minimum height=1.2cm,
+        text width=4.2cm,
+        align=center,
+        draw=teal!70!black,
+        fill=teal!10,
+        thick,
+        font=\small\sffamily
+    },
+    model/.style={
+        rectangle,
+        rounded corners=4pt,
+        minimum width=4.2cm,
+        minimum height=1.4cm,
+        text width=4.0cm,
+        align=center,
+        draw=orange!70!black,
+        fill=orange!10,
+        thick,
+        font=\small\sffamily
+    },
+    arrow/.style={
+        ->,
+        >=stealth,
+        thick,
+        draw=black!80
+    }
+]
+
+% ==========================================
+% 1. INPUT DATASET
+% ==========================================
+
+\node[io] (input) at (0,0)
+    {\textbf{Step 1: Input Dataset}\\
+    Brain Tumour Images};
+
+% ==========================================
+% 2. SUPERPIXEL SEGMENTATION
+% ==========================================
+
+\node[box] (slic) at (-4.0,-2.5)
+    {\textbf{Step 2: SLIC}\\
+    Local Superpixel Segmentation};
+
+\node[box] (lsc) at (4.0,-2.5)
+    {\textbf{Step 2: LSC}\\
+    Global Superpixel Segmentation};
+
+% ==========================================
+% 3. GRAPH CONSTRUCTION
+% ==========================================
+
+\node[io] (graph) at (0,-5.2)
+    {\textbf{Step 3: Graph Construction}\\
+    Superpixels as Nodes\\
+    Connections as Edges};
+
+% ==========================================
+% 4. GRAPH CLASSIFICATION
+% ==========================================
+
+\node[model] (gcn) at (-4.0,-7.9)
+    {\textbf{Step 4: GCN}\\
+    Graph Convolution\\
+    Model Parameters};
+
+\node[model] (gat) at (4.0,-7.9)
+    {\textbf{Step 4: GAT}\\
+    Graph Attention\\
+    Model Parameters and Attention Heads};
+
+% ==========================================
+% 5. CLASSIFICATION RESULTS AND EVALUATION
+% ==========================================
+
+\node[io] (prediction) at (0,-10.6)
+    {\textbf{Step 5: Classification Results and Evaluation}\\
+    Predicted Brain Tumour Class\\
+    Accuracy, Precision, Recall, F1\\
+    Confusion Matrix};
+
+% ==========================================
+% CONNECTIONS
+% ==========================================
+
+% Input to segmentation
+\draw[arrow] (input.south) -- (slic.north);
+\draw[arrow] (input.south) -- (lsc.north);
+
+% Segmentation to graph
+\draw[arrow] (slic.south) -- (graph.north west);
+\draw[arrow] (lsc.south) -- (graph.north east);
+
+% Graph to classification models
+\draw[arrow] (graph.south) -- (gcn.north);
+\draw[arrow] (graph.south) -- (gat.north);
+
+% Models to classification results and evaluation
+\draw[arrow] (gcn.south) -- (prediction.north west);
+\draw[arrow] (gat.south) -- (prediction.north east);
+
+\end{tikzpicture}
+}
+\caption{Overview of the proposed pipeline. We expand the pipeline proposed by Asprakis et al. \protect\cite{asprakis2026} by incorporating GAT.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Dataset and Preprocessing}
+
+To keep our results consistent with previous literature, we incorporate the same dataset, ``Brain-tumour-MRI-scan dataset'' \cite{simezu2023}. This dataset is a Hugging Face variant of the ``Brain Tumour MRI Dataset'' available on Kaggle and curated by Nickparvar et al. \cite{nickparvar2026}. It was created using a combination of publicly available datasets ``figshare brain MRI dataset'', ``SARTAJ dataset'', and ``Br35H dataset''. This dataset supports research in medical image analysis for brain tumour classification using MRI scans.
+
+The data contains MRI scan images with 4 different labels. These classes include pituitary tumour, meningioma tumour, glioma tumour, and no tumour. The total dataset contains 5 712 records in the training set and 1311 records in the test dataset. The training dataset is further split into training and validation subsets using a stratified 85/15 split. The counts for each label are approximately equal, creating balanced training and test datasets. MRI scans are from different angles, views and depths, creating a more dynamic challenge. This suggests models must learn how to capture relevant spatial and visual information across different representations. This dataset provides a strong sample of complex images that, for human classification, require knowledge of objects and their relationships.
+
+\subsection{Superpixel Segmentation}
+
+Superpixel algorithms reduce an image to regions called superpixels. These superpixels summarize the pixels within them, removing redundancy and reducing the complexity of image processing tasks \cite{achanta2012}. The previous pipeline from Asprakis et al. \cite{asprakis2026} evaluated multiple superpixel algorithms and their effects on downstream classification tasks. The selected algorithms were SLIC, Felzenszwalb, Quickshift, and LSC. To narrow the scope of our analysis, we used only SLIC and LSC.
+
+We selected LSC because it achieved the strongest performance on the same dataset \cite{asprakis2026}. The LSC algorithm approximates the normalized cuts algorithm. Normalized cuts is a clustering algorithm which uses global pairwise similarity between nodes to determine grouping. This means LSC superpixels capture global knowledge into their boundaries \cite{li2015}. To provide contrast, we selected the SLIC algorithm as our second superpixel approach. The SLIC algorithm avoids redundant long-distance calculations by localizing its superpixel creation approach \cite{achanta2012}. Both algorithms run in $O(n)$ time, which is highly competitive relative to other superpixel algorithms \cite{achanta2012}, \cite{li2015}. The LSC algorithm was imported from the OpenCV library, and the SLIC algorithm was imported from the Scikit-image library.
+
+In practice, the algorithms are applied with different parameters. SLIC takes an approximate segment count, which indicates how many segments to cut a function into. LSC takes an approximate target region size. Experimentation is required to achieve a similar segmentation count for both algorithms. This helps ensure that neither algorithm has an advantage outside its superpixel process. In practice, both algorithms fall short of generating the expected segmentation count, and there is significant variation between the two methods segment counts. Each algorithm also includes a compactness/uniformity parameter that sets the balance between uniformly shaped superpixels and following colour boundaries. Both parameters handle this differently, with a compactness score for SLIC and a ratio score for LSC, both approximated to balance results. The iteration count of both methods is set to 10.
+
+\subsection{Superpixel Graph Construction}
+
+The next step is to take the superpixel results and create a graph representation of the data to feed into the subsequent GNN models. The goal is to maintain as much information as possible from the original image. To create our graph, we follow the approach in Avelar et al. \cite{avelar2020}, who created a Region Adjacency Graph (RAG). Define an undirected RAG as $G=(V, E, X)$. Denote $V=\{v_1, v_2, \dots, v_n\}$ as the set of nodes representing superpixels, and $E \subseteq V \times V$ as the spatial relations between superpixels. Form the node feature matrix $X \in \mathbb{R}^{N \times 15}$ where each superpixel $v_i \in V$ maps to a 15-dimensional feature vector $x_i \in X$.
+
+First, to create the set $E$, we define the same relations as Avelar et al. \cite{avelar2020} and Asprakis et al \cite{asprakis2026}. Create an edge between any superpixels which are adjacent. We use edges to represent the spatial connections between superpixels. In order to determine adjacent superpixels, we use horizontal, vertical, and diagonal pixel neighbours. The resulting edges are deduplicated to ensure only a single undirected edge exists between adjacent superpixels. No edge features or weights are retained, all superpixel features will be embedded into the node feature matrix $X$.
+
+Second, to maintain the context from the superpixel regions, we create a 15-dimensional vector which maps to a superpixel in $V$. The 15-dimensional vector holds the superpixel features. This content covers colour, texture, and geometric features, similar to Annaby et al. \cite{annaby2021}. To implement colour, we use the mean RGB. Three elements in each vector representation are allocated to the mean values of red, green, and blue. To incorporate texture, we use the \texttt{local\_binary\_pattern} function from scikit-image, which returns a 10-bin histogram of values calculated inside each superpixel. These values contribute 10 more values to the feature vector. Finally, to integrate geometric features, we extract the spatial coordinates of each superpixel centroid. These cover two more values in the feature vector. The final result is a 15-dimensional vector representing each superpixel in $V$.
+
+\subsection{Graph Neural Network Architectures}
+
+Now with a graph representation of all superpixels and their relationships, we construct a GNN to perform image classification. To isolate the effects of the graph attention implementation, we create both models using the PyTorch Geometric library. This provides structurally similar functions for the GCN and GAT convolution layers, ensuring a more consistent implementation.
+
+GAT functions as an extension of GCN. A GCN model determines what to look for in their neighbours. A node gathers information from all neighbours. Information from each neighbour is normalized using the degree of the node and neighbour. Attention enables a model to understand whether information is relevant. GAT models expand GCN convolution to weigh the information from neighbours differently. GAT uses attention to calculate the importance of neighbouring nodes based on their features. This method also supports multi-headed attention, which enables the model to assess a neighbour’s importance from multiple perspectives.
+
+Our implementation has 15 input channels, which are equal to the number of values representing each superpixel in set $X$. The GCN model uses GCN convolution while the GAT model uses GAT convolution. Denote $d$ as the hidden dimension, which is varied across experiments. The first convolutional layer aggregates information from all neighbouring vectors and creates a $d$-dimensional vector representation of each node. One for each attention head if using multi-headed attention. The second convolutional layer performs the same process on the output of the previous layer and produces the same vector output. When using multiple attention heads, their vector outputs are concatenated. Then mean pooling is applied to the final vectors to extract a single vector representation of the entire graph. This is passed to a linear classifier, which maps to the 4 classification labels.
+
+Two convolutional layers enable node features to gather information from neighbours within a two-hop distance. This fixed depth creates a consistent architecture for comparison and keeps computational requirements manageable. The purpose of our GCN model is to serve as a baseline for comparison with GAT.
+
+\subsection{Training and Experimental Configuration}
+
+To compare models, we set specific parameters as dynamic. The first parameter is the hidden dimensions, which are the dimensional projections for the first and second convolutional layers. The second parameter is the attention head count in GAT models, which allows us to better measure the effects of attention heads and their impact on capturing neighbour importance. Dynamic hidden dimensions can balance comparisons between GAT models and GCN models by approximating similar total parameter counts. GAT hidden dimensions and attention are approximately equivalent to GCN’s higher hidden dimensions.
+
+The models will be trained on the training dataset and evaluated during training on the validation dataset. The experiments use set seeds to keep stratified split data consistent. The model loss function implements CrossEntropyLoss and runs the implementation loop with Adam, both from the PyTorch library. Model performance is evaluated on the test dataset using accuracy, Macro-F1, weighted F1-score, and per-class classification metrics. Additionally, confusion matrices are generated to further understand errors across categories.
+
+\section{Experimental Results}
+
+\subsection{Experimental Setup and Graph Statistics}
+
+Before running the models, we did a quick check on the Simezu brain tumour MRI dataset \cite{simezu2023} to make sure the evaluation was fair. The dataset has 7,023 images in total, already divided in an official training split of 5,712 scans and an official test split of 1,311 scans. The four classes are quite balanced: in the test set there are 405 \textit{No Tumour}, 300 \textit{Glioma}, 306 \textit{Meningioma}, and 300 \textit{Pituitary} images.
+
+In the previous implementation, only a subset of the training split was used and the model was evaluated directly on the test set at every epoch. To avoid data leakage, we kept the official test set untouched until the end. We divided the 5,712 training images with a stratified 85\%/15\% split into 4,855 training graphs and 857 validation graphs, using the exact same split for SLIC and LSC. Every model was trained with Adam ($\text{lr} = 10^{-3}$), cross-entropy loss, and batch size 32 for up to 400 epochs (matching the original training budget in the codebase), with early stopping of patience 50 based on validation Macro-F1. We kept the best validation checkpoint and evaluated it once on the test set. Every configuration was run on 3 random seeds (0, 1, and 2), and we report the mean and standard deviation.
+
+\begin{table}[t]
+\centering
+\caption{Superpixel Graph Statistics Across All 7,023 Scans (Target = 128 Segments, Built on a 2-Core CPU)}
+\label{tab:graph_stats}
+\begin{tabular}{lcccc}
+\toprule
+Method & Nodes & Edges & Avg.\ Deg. & Build (ms/img) \\
+\midrule
+SLIC & $95.3 \pm 9.9$  & $249.3 \pm 28.5$ & $5.22$ & $393.9$ \\
+LSC  & $123.5 \pm 4.7$ & $373.5 \pm 33.3$ & $6.04$ & $962.3$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:graph_stats} shows the main properties of the Region Adjacency Graphs, with zero \texttt{NaN} values in both cases. Even though both algorithms target 128 superpixels, they behave quite differently. LSC stays closer to the target and is more uniform ($123.5 \pm 4.7$ nodes), while SLIC produces fewer and more variable nodes ($95.3 \pm 9.9$). Because of this, LSC graphs have around 50\% more undirected edges ($373.5$ vs.\ $249.3$) and a higher average degree ($6.04$ vs.\ $5.22$), so each node aggregates information from more neighbours. On the downside, LSC is about $2.4\times$ slower to precompute on CPU ($962.3$ vs.\ $393.9$ ms/image, or 112.6 vs.\ 46.1 minutes for the full dataset on a 2-core Colab CPU).
+
+\subsection{Overall Comparison: GCN vs.\ GAT}
+
+Table~\ref{tab:main_results} summarizes all 14 configurations (7 architectures $\times$ 2 superpixel methods) on the official test set. Because \texttt{SimpleGAT} concatenates its $K$ attention heads, increasing $K$ also increases the hidden width and parameter count. To separate the effect of attention from raw model size, we added two wider GCN controls: \texttt{GCN (h=256)} (70,916 params, matching \texttt{GAT K=4} at 71,940 params) and \texttt{GCN (h=512)} (272,900 params, matching \texttt{GAT K=8} at 274,948 params).
+
+\begin{table*}[t]
+\centering
+\caption{Test Performance on the Official Brain MRI Test Set (1,311 Scans). Mean $\pm$ Std Across 3 Seeds.}
+\label{tab:main_results}
+\begin{tabular}{llrrrrr}
+\toprule
+Superpixels & Model & Params & Test Acc (\%) & Macro-F1 (\%) & Best Epoch & Infer (ms/graph) \\
+\midrule
+SLIC & GCN ($h=64$)      & 5,444   & $85.89 \pm 0.42$ & $85.04 \pm 0.51$ & 329.7 & 0.040 \\
+SLIC & GAT ($h=64, K=1$) & 5,700   & $86.37 \pm 1.17$ & $85.52 \pm 1.24$ & 332.0 & 0.055 \\
+SLIC & GAT ($h=64, K=2$) & 19,588  & $89.55 \pm 0.80$ & $88.98 \pm 0.80$ & 214.3 & 0.061 \\
+SLIC & GCN ($h=256$)     & 70,916  & $87.87 \pm 1.27$ & $87.17 \pm 1.29$ & 255.0 & 0.061 \\
+SLIC & GAT ($h=64, K=4$) & 71,940  & $93.31 \pm 0.38$ & $92.95 \pm 0.39$ & 224.7 & 0.073 \\
+SLIC & GCN ($h=512$)     & 272,900 & $87.62 \pm 1.61$ & $86.91 \pm 1.70$ & 170.0 & 0.098 \\
+SLIC & GAT ($h=64, K=8$) & 274,948 & $94.81 \pm 0.35$ & $94.49 \pm 0.41$ & 195.7 & 0.124 \\
+\midrule
+LSC  & GCN ($h=64$)      & 5,444   & $85.43 \pm 0.53$ & $84.58 \pm 0.50$ & 359.7 & 0.047 \\
+LSC  & GAT ($h=64, K=1$) & 5,700   & $87.31 \pm 0.98$ & $86.59 \pm 1.05$ & 383.0 & 0.058 \\
+LSC  & GAT ($h=64, K=2$) & 19,588  & $91.25 \pm 0.82$ & $90.85 \pm 0.79$ & 325.0 & 0.071 \\
+LSC  & GCN ($h=256$)     & 70,916  & $89.07 \pm 1.14$ & $88.48 \pm 1.18$ & 351.7 & 0.080 \\
+LSC  & GAT ($h=64, K=4$) & 71,940  & $93.80 \pm 0.65$ & $93.60 \pm 0.60$ & 290.0 & 0.091 \\
+LSC  & GCN ($h=512$)     & 272,900 & $91.91 \pm 0.70$ & $91.53 \pm 0.78$ & 359.7 & 0.131 \\
+LSC  & GAT ($h=64, K=8$) & 274,948 & $\mathbf{96.03 \pm 0.23}$ & $\mathbf{95.84 \pm 0.24}$ & 212.7 & 0.168 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The results show that both hidden width and attention matter, but attention gives a clear extra boost at every parameter scale. On the basic \texttt{GCN (h=64)}, SLIC (85.89\%) and LSC (85.43\%) perform almost the same. Widening the GCN helps a lot on LSC, going from 85.43\% at $h=64$ to 89.07\% at $h=256$ and 91.91\% at $h=512$ (+6.48 percentage points, pp), while on SLIC it saturates around 87.8\%.
+
+Even against these parameter-matched GCNs, GAT stays ahead in every pair:
+\begin{itemize}
+    \item At $\sim$5.5K params: \texttt{GAT (K=1)} beats \texttt{GCN (h=64)} by +0.48 pp on SLIC and +1.88 pp on LSC.
+    \item At $\sim$71K params: \texttt{GAT (K=4)} beats \texttt{GCN (h=256)} by +5.44 pp on SLIC and +4.73 pp on LSC.
+    \item At $\sim$274K params: \texttt{GAT (K=8)} beats \texttt{GCN (h=512)} by +7.19 pp on SLIC (94.81\% vs.\ 87.62\%) and +4.12 pp on LSC (96.03\% vs.\ 91.91\%).
+\end{itemize}
+Overall, \texttt{LSC + GAT (K=8)} is our best model, reaching \textbf{96.03\% $\pm$ 0.23\%} accuracy and \textbf{95.84\% $\pm$ 0.24\%} Macro-F1. GPU inference is very fast across all models, staying below 0.17 ms per graph.
+
+\subsection{Effect of Attention Heads and Convergence}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_head_scaling.pdf}
+\caption{Test accuracy (left) and Macro-F1 (right) as a function of GAT heads $K$, compared directly against parameter-matched GCN baselines ($h=64, 256, 512$) on SLIC and LSC graphs.}
+\label{fig:head_scaling}
+\end{figure*}
+
+Fig.~\ref{fig:head_scaling} compares GAT head scaling against the parameter-matched GCNs. For both SLIC and LSC, accuracy and Macro-F1 increase steadily from $K=1$ to $K=8$. The standard deviation across the 3 seeds also gets smaller at $K=8$ ($\pm 0.23\%$ on LSC vs.\ $\pm 0.98\%$ at $K=1$), which suggests more stable training, although with only 3 seeds and a single split this is only an indication rather than a formal statistical proof.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_learning_curves.pdf}
+\caption{Training cross-entropy loss (left) and validation Macro-F1 (right) over epochs on LSC graphs. Shaded areas show $\pm 1$ standard deviation across the 3 seeds.}
+\label{fig:learning_curves}
+\end{figure*}
+
+Fig.~\ref{fig:learning_curves} shows the learning curves on LSC. Multi-head GAT converges much faster under the 400-epoch budget: on average, \texttt{GAT (K=8)} crosses 90\% validation Macro-F1 at epoch 53 and \texttt{GAT (K=4)} at epoch 84, reaching its best checkpoint at epoch 212.7 (about 44\% fewer epochs than \texttt{GAT K=1} at 383.0). On the other hand, \texttt{GCN (h=64)}, \texttt{GCN (h=512)}, and \texttt{GAT (K=1)} on LSC have their best epochs between 359 and 383, and their curves are still climbing slowly near epoch 400. This means they probably did not fully converge under the 400-epoch cap, so part of the gap reported in Table~\ref{tab:main_results} reflects faster convergence under a fixed budget, not only final capacity.
+
+\subsection{Per-Class Performance and Error Analysis}
+
+Table~\ref{tab:per_class} and Fig.~\ref{fig:per_class} show the per-class F1-scores on LSC, and Fig.~\ref{fig:conf_mat} compares the normalized confusion matrices of \texttt{GCN (h=64)}, \texttt{GCN (h=512)}, and \texttt{GAT (K=8)}.
+
+\begin{table}[t]
+\centering
+\caption{Per-Class Test F1-Score (\%) on LSC Graphs (Mean $\pm$ Std Across 3 Seeds)}
+\label{tab:per_class}
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Model & No Tumour & Glioma & Meningioma & Pituitary \\
+\midrule
+GCN ($h=64$)  & 92.11 $\pm$ 0.07 & 83.96 $\pm$ 0.93 & 70.54 $\pm$ 0.44 & 91.71 $\pm$ 0.68 \\
+GCN ($h=256$) & 94.71 $\pm$ 0.87 & 87.73 $\pm$ 0.96 & 77.01 $\pm$ 2.49 & 94.47 $\pm$ 0.52 \\
+GCN ($h=512$) & 96.17 $\pm$ 0.61 & 90.48 $\pm$ 0.79 & 82.86 $\pm$ 1.78 & 96.61 $\pm$ 0.39 \\
+GAT ($K=4$)   & 96.91 $\pm$ 0.78 & 92.15 $\pm$ 0.46 & 87.93 $\pm$ 1.16 & 97.39 $\pm$ 0.26 \\
+GAT ($K=8$)   & \textbf{98.26 $\pm$ 0.49} & \textbf{94.69 $\pm$ 1.16} & \textbf{91.57 $\pm$ 0.31} & \textbf{98.84 $\pm$ 0.33} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig4_per_class_f1.pdf}
+\caption{Per-class F1-score comparison across the main GCN and GAT models.}
+\label{fig:per_class}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_confusion_matrices.pdf}
+\caption{Normalized confusion matrices (\%) aggregated over 3 seeds on LSC graphs: (left) GCN $h=64$, (middle) GCN $h=512$, and (right) GAT $K=8$.}
+\label{fig:conf_mat}
+\end{figure*}
+
+The biggest improvements happen on \textit{Meningioma} and \textit{Glioma}. In \texttt{GCN (h=64)}, \textit{Meningioma} only gets 70.54\% F1 (with 21.0\% misclassified as \textit{No Tumour}) and \textit{Glioma} has 74.8\% recall (22.8\% confused with \textit{Meningioma}). Even after scaling up to \texttt{GCN (h=512)}, \textit{Meningioma} F1 is 82.86\% (9.2\% still missed as \textit{No Tumour}). Switching to \texttt{LSC + GAT (K=8)} pushes \textit{Meningioma} F1 up to 91.57\% (+8.71 pp over \texttt{GCN h=512} and +21.03 pp over \texttt{GCN h=64}) and lowers the \textit{Meningioma}-to-\textit{No Tumour} false-negative rate down to 4.4\%. Still, most remaining errors in \texttt{GAT (K=8)} happen between \textit{Glioma} and \textit{Meningioma} (22.3 gliomas predicted as meningioma and 8.3 meningiomas as glioma on average, roughly 59\% of all mistakes).
+
+\subsection{Qualitative Attention Visualization}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_attention_maps.pdf}
+\caption{Qualitative visualization of LSC superpixels and normalized degree-averaged Layer-2 attention weights (8-head mean) from \texttt{LSC + GAT (K=8)} on four correctly classified test scans.}
+\label{fig:attention}
+\end{figure*}
+
+To inspect what the GAT is attending to, we extracted the Layer-2 attention weights $\alpha_{ij}$ from \texttt{LSC + GAT (K=8)}, averaged them across the 8 heads, and took the mean incoming weight per node (dividing by node degree to reduce degree bias). Fig.~\ref{fig:attention} illustrates four high-confidence correct predictions from the test set. In all four scans, the dark background receives very low attention, while higher weights fall on brain tissue, tumour borders, and also prominently on the skull outline.
+
+\section{Discussion and Conclusion}
+
+\subsection{Discussion and Limitations}
+
+First, it is important to put these numbers in context. Our goal in this study is a controlled comparison of superpixel GNN architectures (GCN vs.\ GAT on SLIC vs.\ LSC), not beating full-image CNNs, which typically exceed 98\% accuracy on this dataset at a higher pixel-level computational cost (consistent with \cite{avelar2020}). Within the superpixel-graph setting, our capacity controls show that width alone explains part of the improvement, but multi-head attention still provides +4.12 to +7.19 pp extra at $\sim$274K parameters. Because a large portion of each scan is uniform background, learning content-based neighbour weights helps prevent tumour features from being diluted during message passing. This is especially visible on \textit{Meningioma} and \textit{Glioma}, while \textit{Pituitary} reaches 98.84\% F1 likely because pituitary tumours sit in a very consistent central location, making the centroid coordinates $(c_x, c_y)$ very informative.
+
+Second, regarding SLIC vs.\ LSC, LSC achieves a higher mean accuracy than SLIC on all GAT configurations, with clear separation at $K=2$ (+1.70 pp) and $K=8$ (+1.22 pp), whereas at $K=1$ (+0.94 pp) and $K=4$ (+0.49 pp) the differences fall within one standard deviation. Interestingly, \texttt{GCN (h=512)} also gains +4.29 pp with LSC (91.91\% vs.\ 87.62\%). This suggests that LSC's denser and more uniform graphs benefit higher-capacity models in general—not just attention—while the small \texttt{GCN (h=64)} may simply lack capacity to exploit the extra edges.
+
+Third, our audit and qualitative checks exposed several limitations that should be taken into account:
+\begin{itemize}
+    \item \textbf{Fixed epoch budget:} As seen in Fig.~\ref{fig:learning_curves}, the slower baselines (\texttt{GCN} and \texttt{GAT K=1} on LSC) were still improving slightly at epoch 400. Training them for 600--800 epochs would be needed to measure their true asymptotic performance.
+    \item \textbf{Attention maps and possible dataset shortcuts:} Fig.~\ref{fig:attention} is only an illustrative sample of four high-confidence correct scans (not a systematic evaluation of failure cases). Moreover, high attention frequently lands on the bright skull boundary rather than exclusively on tumour tissue. Looking closely at the \textit{No Tumour} and \textit{Meningioma} examples in Fig.~\ref{fig:attention}, their bright bone contrast resembles CT scans more than standard T1 MRI, suggesting that this public dataset mixes heterogeneous acquisition sources and that models could partially rely on acquisition shortcuts.
+    \item \textbf{Feature redundancy:} Checking all 7,023 cached graphs showed that 6,894 out of 7,023 (98.16\%) have identical mean R, G, and B node features ($R = G = B$), meaning two of the three colour channels inherited from \cite{asprakis2026} are redundant.
+    \item \textbf{Statistical and split limits:} With 3 seeds and a single train/validation split, variance estimates are noisy. In addition, the public dataset does not provide patient IDs, so splitting by image cannot guarantee that different 2D slices from the same patient do not appear in both training and validation.
+\end{itemize}
+
+\subsection{Conclusion and Future Work}
+
+We extended prior superpixel-GCN work on brain tumour MRI classification by comparing GCN and GAT models across SLIC and LSC graphs on the full 7,023-image dataset, using a stratified train/validation/test split and parameter-matched GCN controls. Under a 400-epoch budget, \texttt{LSC + GAT (K=8)} achieved the best performance at \textbf{96.03\% $\pm$ 0.23\%} test accuracy and \textbf{95.84\% $\pm$ 0.24\%} Macro-F1, outperforming both the original \texttt{GCN (h=64)} baseline (+10.60 pp) and the parameter-matched \texttt{GCN (h=512)} control (+4.12 pp), while reducing the \textit{Meningioma}-to-\textit{No Tumour} false-negative rate from 21.0\% to 4.4\%.
+
+For future work, we highlight three practical next steps: (1) replacing the two redundant RGB channels with grayscale intensity statistics (such as standard deviation or skewness) and superpixel area, (2) evaluating edge attributes like boundary contrast with GATv2 and longer training schedules for slower baselines, and (3) extending the framework to hypergraph neural networks (HGNN) on multimodal imaging datasets with patient-level splits.
+
+\begin{thebibliography}{14}
+
+\bibitem{asprakis2026}
+A. Asprakis, D. Shabo, and M. Markovic, ``Evaluating the performance of a simple GNN with different superpixel algorithms,'' COMP 4740 course report, Dept. of Computer Science, Univ. of Windsor, Windsor, ON, Canada, 2026.
+
+\bibitem{simezu2023}
+Simezu, ``Brain-tumour-MRI-scan dataset,'' Hugging Face, 2023. [Online]. Available: \url{https://huggingface.co/datasets/Simezu/brain-tumour-MRI-scan}.
+
+\bibitem{felzenszwalb2004}
+P. F. Felzenszwalb and D. P. Huttenlocher, ``Efficient graph-based image segmentation,'' Int. J. Comput. Vis., vol. 59, no. 2, pp. 167--181, 2004.
+
+\bibitem{vedaldi2008}
+A. Vedaldi and S. Soatto, ``Quick shift and kernel methods for mode seeking,'' in Proc. Eur. Conf. Comput. Vis. (ECCV), 2008, pp. 705--718.
+
+\bibitem{achanta2012}
+R. Achanta, A. Shaji, K. Smith, A. Lucchi, P. Fua, and S. S\"usstrunk, ``SLIC superpixels compared to state-of-the-art superpixel methods,'' IEEE Trans. Pattern Anal. Mach. Intell., vol. 34, no. 11, pp. 2274--2282, 2012.
+
+\bibitem{li2015}
+Z. Li and J. Chen, ``Superpixel segmentation using linear spectral clustering,'' in Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR), 2015, pp. 1356--1363.
+
+\bibitem{shi2000}
+J. Shi and J. Malik, ``Normalized cuts and image segmentation,'' IEEE Trans. Pattern Anal. Mach. Intell., vol. 22, no. 8, pp. 888--905, 2000.
+
+\bibitem{gilmer2017}
+J. Gilmer, S. S. Schoenholz, P. F. Riley, O. Vinyals, and G. E. Dahl, ``Neural message passing for quantum chemistry,'' in Proc. Int. Conf. Mach. Learn. (ICML), 2017, pp. 1263--1272.
+
+\bibitem{kipf2017}
+T. N. Kipf and M. Welling, ``Semi-supervised classification with graph convolutional networks,'' in Proc. Int. Conf. Learn. Represent. (ICLR), 2017.
+
+\bibitem{vaswani2017}
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, \L. Kaiser, and I. Polosukhin, ``Attention is all you need,'' in Proc. Adv. Neural Inf. Process. Syst. (NeurIPS), 2017, pp. 5998--6008.
+
+\bibitem{velickovic2018}
+P. Veli\v{c}kovi\'c, G. Cucurull, A. Casanova, A. Romero, P. Li\`o, and Y. Bengio, ``Graph attention networks,'' in Proc. Int. Conf. Learn. Represent. (ICLR), 2018.
+
+\bibitem{avelar2020}
+P. H. C. Avelar, A. R. Tavares, T. L. T. da Silveira, C. R. Jung, and L. C. Lamb, ``Superpixel image classification with graph attention networks,'' in Proc. SIBGRAPI Conf. Graphics, Patterns and Images, 2020, pp. 203--209.
+
+\bibitem{nickparvar2026}
+M. Nickparvar, ``Brain tumour MRI dataset,'' Kaggle, 2026. [Online]. Available: \url{https://www.kaggle.com/dsv/14832123}. doi: 10.34740/KAGGLE/DSV/14832123.
+
+\bibitem{annaby2021}
+M. H. Annaby, A. M. Elwer, M. A. Rushdi, and M. E. M. Rasmy, ``Melanoma detection using spatial and spectral analysis on superpixel graphs,'' J. Digit. Imaging, vol. 34, no. 1, pp. 162--181, Feb. 2021. doi: 10.1007/s10278-020-00401-6.
+
+\end{thebibliography}
+
+\appendix
+
+\noindent\textbf{Contribution:}
+
+\begin{itemize}
+    \item \textbf{Aiden Asprakis:} I implemented the new GAT model on the brain tumour MRI dataset. I wrote the methodology section and formatted the final paper in TeX.
+    \item \textbf{Jorge del Valle Silva:} Audited the dataset and implemented the stratified Train/Validation/Test evaluation pipeline with graph caching, early stopping, and multi-seed experimentation (\texttt{run\_experiments.py}, \texttt{plot\_results.py}); ran the full SLIC/LSC and GCN/GAT benchmark including parameter-matched controls; generated all figures, confusion matrices, and attention visualizations; and wrote the Experimental Results, Discussion, and Conclusion sections of the report.
+    \item \textbf{Marko Bilek:} Wrote the abstract, introduction, literature review sections. This includes explanations on previous work, superpixel segmentation methods, GNN and GCNs, attention mechanisms, GATs, and using GNNs with superpixel graphs.
+\end{itemize}
+
+\noindent\textbf{Tool use:} AI was used to translate text into .tex format and for a portion of the code.
+
+\end{document}
